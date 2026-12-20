@@ -1,4 +1,4 @@
-import { beforeEach, after, test } from 'node:test';
+import { before, beforeEach, after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { getDefaultSettings, loadLogs, loadSettings, saveLogs, saveSettings, exportBackupJSON, importBackupJSON, persistBackup, LOGS_KEY, SETTINGS_KEY, StoragePersistenceError } from '../../src/utils/storage.ts';
 import { parseDateKey, formatDateKey, diffDays, isDateKey } from '../../src/utils/dateKey.ts';
@@ -9,6 +9,13 @@ import { calculateCycleStatistics, calculateUpcomingMilestones, predictDayStatus
 import { generateDailyWellnessAdvice, generateDailyWellnessCarousel } from '../../src/services/wellnessAgent.ts';
 import { analyzeChronicleNote } from '../../src/services/chroniclerAgent.ts';
 import { updateSymptothermalLog } from '../../src/utils/dailyLog.ts';
+import { loadSyncKey, open, unlockSync } from '../../src/services/syncCrypto.ts';
+
+const signIn = () => {
+  localStorage.setItem('token', 'remote-token');
+  localStorage.setItem('cached_user', JSON.stringify({ id: 'od', email: 'od@example.test' }));
+};
+before(async () => { await unlockSync('od', 'correct horse battery staple', 'od@example.test'); });
 
 class MemoryStorage {
   getItem(key) { return Object.hasOwn(this, key) ? this[key] : null; }
@@ -85,7 +92,7 @@ test('local sessions never use the network and retain the complete record', asyn
 });
 
 test('offline remote hydration returns saved data and settings', async () => {
-  localStorage.setItem('token', 'remote-token');
+  signIn();
   const log = entry('2026-08-10', { isPeriod: true, notes: 'Preserve' });
   saveLogs({ [log.date]: log });
   saveSettings(settings({ userName: 'Local name' }));
@@ -94,7 +101,7 @@ test('offline remote hydration returns saved data and settings', async () => {
 });
 
 test('signed-in hydration prefers account settings when the server is reachable', async () => {
-  localStorage.setItem('token', 'remote-token');
+  signIn();
   saveSettings(settings({ userName: 'Cached device name' }));
   globalThis.fetch = async () => Response.json({ userName: 'Other device name', averageCycleLength: 31, averagePeriodLength: 5, lutealPhaseLength: 14, lastPeriodStartDate: '', theme: 'light' });
   const restored = await getSettingsFromDB();
@@ -103,7 +110,7 @@ test('signed-in hydration prefers account settings when the server is reachable'
 });
 
 test('a rejected remote save fails explicitly but keeps the local snapshot', async () => {
-  localStorage.setItem('token', 'remote-token');
+  signIn();
   globalThis.fetch = async () => new Response('{}', { status: 503 });
   const log = entry('2026-08-10', { notes: 'Still here' });
   await assert.rejects(saveAllLogsToDB({ [log.date]: log }), /503/);
@@ -111,7 +118,7 @@ test('a rejected remote save fails explicitly but keeps the local snapshot', asy
 });
 
 test('GET logs supports the full JSONB payload with canonical server columns', async () => {
-  localStorage.setItem('token', 'remote-token');
+  signIn();
   globalThis.fetch = async () => Response.json([{ date: '2026-08-10', is_period: true, flow: 'light', symptoms: [], recorded_at: '2026-08-10T18:00:00Z', data: { notes: 'Remote note', intimacyLog: { activity: 'protected' }, isPeriod: false, biomarkers: { bbt: 36.5 } } }]);
   const log = (await getAllLogsFromDB())['2026-08-10'];
   assert.equal(log.isPeriod, true);
@@ -121,7 +128,7 @@ test('GET logs supports the full JSONB payload with canonical server columns', a
 });
 
 test('legacy remote data does not erase richer local records', async () => {
-  localStorage.setItem('token', 'remote-token');
+  signIn();
   saveLogs({ '2026-08-10': entry('2026-08-10', { notes: 'Local note', recordedAt: '2026-08-10T10:00:00Z', intimacyLog: { activity: 'protected' } }) });
   globalThis.fetch = async () => Response.json([{ date: '2026-08-10', is_period: true, symptoms: [], recorded_at: '2026-08-10T12:00:00Z' }]);
   const log = (await getAllLogsFromDB())['2026-08-10'];
@@ -131,12 +138,12 @@ test('legacy remote data does not erase richer local records', async () => {
 });
 
 test('bulk writes send all DailyLog fields', async () => {
-  localStorage.setItem('token', 'remote-token');
+  signIn();
   let sent;
   globalThis.fetch = async (_url, options) => { sent = JSON.parse(options.body); return Response.json({}); };
   const log = entry('2026-08-10', { notes: 'Complete', biomarkers: { bbt: 36.5 } });
   await saveAllLogsToDB({ [log.date]: log });
-  assert.deepEqual(sent.logs[0], log);
+  assert.deepEqual(await open(await loadSyncKey('od'), sent.logs[0].enc), log);
 });
 
 test('backup round trip retains sparse dates and every log field', async () => {

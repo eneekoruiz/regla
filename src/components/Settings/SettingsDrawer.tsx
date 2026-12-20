@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AlertCircle, Download, Upload, LogOut, Trash2, Check, Bell, BellRing, Calendar, Plus, UserRound, Shield, FileText, X } from 'lucide-react';
 import { useCycle } from '../../hooks/useCycle';
 import { useAuth } from '../../hooks/useAuth';
@@ -13,6 +13,7 @@ import { PwaInstallModal } from '../Modals/PwaInstallModal';
 import { PassphraseModal } from '../Modals/PassphraseModal';
 import { DeviceNotificationModal } from '../Modals/DeviceNotificationModal';
 import { encryptText } from '../../services/cryptoVault';
+import { loadSyncKey } from '../../services/syncCrypto';
 import { getNotificationPermission } from '../../services/localNotificationEngine';
 import type { UserSettings } from '../../types/cycle';
 
@@ -44,6 +45,13 @@ function SettingsContent({ inline = false }: Props) {
   const [confirmWipe, setConfirmWipe] = useState(false);
   const [showDeviceModal, setShowDeviceModal] = useState(false);
   const [customDayInput, setCustomDayInput] = useState('');
+  // Sessions opened before end-to-end encryption have no key on this device: sync waits for the next login.
+  const [syncLocked, setSyncLocked] = useState(false);
+  useEffect(() => {
+    let live = true;
+    if (user) void loadSyncKey(user.id).then(key => { if (live) setSyncLocked(!key); });
+    return () => { live = false; };
+  }, [user]);
   const close = () => setIsSettingsOpen(false);
   const closeTool = () => setTool(null);
   const download = () => {
@@ -123,6 +131,11 @@ function SettingsContent({ inline = false }: Props) {
           </div>
           <p className="text-xs text-[var(--text-secondary)] border-t border-[var(--border-subtle)] pt-2.5">
             {Object.keys(logs).length} días registrados en este dispositivo.
+          </p>
+          <p className="text-xs text-[var(--text-secondary)]">
+            {syncLocked
+              ? 'Sincronización cifrada en pausa: cierra sesión y vuelve a entrar para activarla. Tus datos siguen en este dispositivo.'
+              : 'Sincronización cifrada de extremo a extremo: la clave se genera con tu contraseña en este dispositivo y el servidor solo guarda datos cifrados.'}
           </p>
         </div>
         <button type="button" onClick={() => setTool('install')} className={modalSecondaryButton}>

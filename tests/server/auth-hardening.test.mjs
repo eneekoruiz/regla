@@ -124,7 +124,7 @@ test('origins, malformed JSON, oversized bodies and brute force are rejected', a
   const request = await fixture(t, { authLimit: 2 });
   assert.equal((await request('/api/health', { headers: { Origin: 'https://attacker.test' } })).status, 403);
   assert.equal((await request('/api/logs', { method: 'POST', body: '{' })).status, 400);
-  assert.equal((await request('/api/logs', { method: 'POST', body: JSON.stringify({ data: 'a'.repeat(270000) }) })).status, 413);
+  assert.equal((await request('/api/logs', { method: 'POST', body: JSON.stringify({ data: 'a'.repeat(2200000) }) })).status, 413);
   for (let count = 0; count < 2; count++) await request('/api/auth/login', { method: 'POST', body: '{}' });
   const response = await request('/api/auth/login', { method: 'POST', body: '{}' });
   assert.equal(response.status, 429);

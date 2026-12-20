@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { clearSessionStorage, isAuthUser, resolveStoredSession } from '../services/authSession';
+import { forgetSyncKey } from '../services/syncCrypto';
 import { AuthContext } from './auth-context';
 import type { User } from './auth-context';
 
@@ -43,6 +44,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const signOut = async () => {
+    if (user) await forgetSyncKey(user.id);
     clearSessionStorage();
     window.dispatchEvent(new Event('aura:session-changed'));
     generation.current += 1;

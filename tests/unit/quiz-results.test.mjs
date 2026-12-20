@@ -1,10 +1,11 @@
-import { after, beforeEach, test } from 'node:test';
+import { after, before, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HEALTH_QUIZZES } from '../../src/data/healthQuizzes.ts';
 import { addQuizResultToLogs } from '../../src/services/quizResults.ts';
 import { getAllLogsFromDB, saveAllLogsToDB, wipeAllLocalData } from '../../src/services/storageEngine.ts';
 import { validateLogs, validateQuizResult } from '../../src/utils/dataValidation.ts';
 import { generateDaysRange } from '../../src/utils/cycleCalculator.ts';
+import { loadSyncKey, open, unlockSync } from '../../src/services/syncCrypto.ts';
 import { exportBackupJSON, getDefaultSettings, getDataStorageKey, importBackupJSON, loadLogs, LOGS_KEY, persistBackup, saveLogs, StoragePersistenceError } from '../../src/utils/storage.ts';
 
 class MemoryStorage {
@@ -21,6 +22,7 @@ const stressResult = (fields = {}) => ({
   answers: { stress_q1: 3, stress_q2: 'sometimes', stress_q3: false, stress_q4: false, stress_q5: 'no_change' }, ...fields
 });
 const persistResult = (result, targetDate = date) => saveLogs(addQuizResultToLogs(loadLogs(), result, targetDate));
+before(async () => { for (const id of ['account-a', 'account-b']) await unlockSync(id, 'correct horse battery staple', `${id}@example.com`); });
 const remoteSession = id => {
   localStorage.setItem('token', `remote-token-${id}`);
   localStorage.setItem('cached_user', JSON.stringify({ id, email: `${id}@example.com` }));
@@ -170,7 +172,7 @@ test('remote synchronization carries quiz results in the complete DailyLog', asy
   globalThis.fetch = async (_url, options) => { body = JSON.parse(options.body); return Response.json({}); };
   const logs = addQuizResultToLogs({}, stressResult(), date);
   await saveAllLogsToDB(logs);
-  assert.deepEqual(body.logs[0].quizResults, [stressResult()]);
+  assert.deepEqual((await open(await loadSyncKey('account-a'), body.logs[0].enc)).quizResults, [stressResult()]);
   localStorage.removeItem(getDataStorageKey(LOGS_KEY));
   globalThis.fetch = async () => Response.json([{ date, is_period: false, symptoms: [], recorded_at: logs[date].recordedAt, data: logs[date] }]);
   assert.deepEqual((await getAllLogsFromDB())[date].quizResults, [stressResult()]);

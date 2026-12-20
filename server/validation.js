@@ -32,7 +32,27 @@ function resetPassword(body) {
   return { token: body.token, password: body.password };
 }
 
+const MAX_SEALED = 200000;
+const SEALED = /^\{"v":1,"iv":"[A-Za-z0-9+/=]{16}","ct":"[A-Za-z0-9+/=]+"\}$/;
+
+// End-to-end encrypted payload produced on the device. The server never sees the key.
+function sealed(value) {
+  return typeof value === 'string' && value.length <= MAX_SEALED && SEALED.test(value);
+}
+
+function isIsoDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
 function dailyLog(value) {
+  if (isObject(value) && 'enc' in value) {
+    // Sealed record: only the date and timestamp stay readable, for ordering and merging.
+    if (!isIsoDate(value.date) || !sealed(value.enc) || Object.keys(value).some(k => !['date', 'recordedAt', 'enc'].includes(k))) return null;
+    if (typeof value.recordedAt !== 'string' || !Number.isFinite(Date.parse(value.recordedAt))) return null;
+    return { date: value.date, recordedAt: value.recordedAt, enc: value.enc, isPeriod: false, symptoms: [], sealed: true };
+  }
   if (!isObject(value) || !isSafeJson(value)) return null;
   if (typeof value.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value.date)) return null;
   const date = new Date(`${value.date}T00:00:00Z`);
@@ -46,4 +66,4 @@ function dailyLog(value) {
   return { ...value, recordedAt: value.recordedAt || new Date().toISOString() };
 }
 
-module.exports = { isObject, isSafeJson, credentials, emailAddress, resetPassword, dailyLog };
+module.exports = { isObject, isSafeJson, sealed, credentials, emailAddress, resetPassword, dailyLog };

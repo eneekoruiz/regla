@@ -4,7 +4,7 @@ const { Pool } = require('pg');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const crypto = require('node:crypto');
-const { isObject, isSafeJson, credentials, emailAddress, resetPassword, dailyLog } = require('./validation');
+const { isObject, isSafeJson, sealed, credentials, emailAddress, resetPassword, dailyLog } = require('./validation');
 
 const UNAVAILABLE = 'El acceso con cuenta no está disponible ahora. Vuelve a intentarlo en unos minutos.';
 const schema = `
@@ -41,8 +41,10 @@ const upsertLog = `INSERT INTO daily_logs (user_id, date, is_period, flow, sympt
   ON CONFLICT (user_id, date) DO UPDATE SET is_period = EXCLUDED.is_period,
   flow = EXCLUDED.flow, symptoms = EXCLUDED.symptoms, recorded_at = EXCLUDED.recorded_at, data = EXCLUDED.data
   WHERE daily_logs.recorded_at <= EXCLUDED.recorded_at`;
-const logParams = (id, log) => [id, log.date, log.isPeriod, log.flow || null,
-  JSON.stringify(log.symptoms), log.recordedAt, JSON.stringify(log)];
+const logParams = (id, log) => log.sealed
+  // Sealed: no health data in plain columns, only the ciphertext.
+  ? [id, log.date, false, null, '[]', log.recordedAt, JSON.stringify({ enc: log.enc })]
+  : [id, log.date, log.isPeriod, log.flow || null, JSON.stringify(log.symptoms), log.recordedAt, JSON.stringify(log)];
 
 function databaseOptions(connectionString) {
   const clean = String(connectionString || '').trim().replace(/^["']|["']$/g, '');
@@ -192,7 +194,7 @@ function createApp({ env = process.env, pool: suppliedPool, initialize = true, a
     }
     next();
   });
-  app.use(express.json({ limit: '256kb', strict: true }));
+  app.use(express.json({ limit: '2mb', strict: true }));
   app.get('/api/health', (req, res) => res.json({ status: 'ok', authentication: configured ? 'configured' : 'unavailable' }));
   app.get('/api/ready', async (req, res) => {
     const databaseReady = await ensureReady();
@@ -349,7 +351,8 @@ function createApp({ env = process.env, pool: suppliedPool, initialize = true, a
     res.json(result.rows[0]?.settings || {});
   });
   app.post('/api/settings', authenticate, async (req, res) => {
-    if (!isObject(req.body) || !isSafeJson(req.body)) return res.status(400).json({ error: 'Ajustes no válidos.' });
+    const isSealed = isObject(req.body) && Object.keys(req.body).length === 1 && sealed(req.body.enc);
+    if (!isSealed && (!isObject(req.body) || !isSafeJson(req.body))) return res.status(400).json({ error: 'Ajustes no válidos.' });
     await pool.query(`INSERT INTO profiles (user_id, settings) VALUES ($1, $2)
       ON CONFLICT (user_id) DO UPDATE SET settings = EXCLUDED.settings`, [req.user.id, JSON.stringify(req.body)]);
     res.json({ saved: true });

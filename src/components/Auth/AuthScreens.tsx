@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { unlockSync } from '../../services/syncCrypto';
 import type { FormEvent } from 'react';
 import { ArrowLeft, ArrowRight, BookOpen, CircleAlert, Eye, EyeOff, Heart, Loader2, LockKeyhole, Mail, ShieldCheck } from 'lucide-react';
 import { hapticSelect, hapticTick, hapticError } from '../../utils/haptics';
@@ -120,6 +121,9 @@ export function AuthScreens() {
       const validUser = data?.user && (typeof data.user.id === 'string' || typeof data.user.id === 'number') &&
         String(data.user.id).length > 0 && typeof data.user.email === 'string' && data.user.email.includes('@');
       if (!validToken || !validUser) throw new Error('El servidor no ha confirmado una sesión válida. Vuelve a iniciar sesión.');
+      // Derive the end-to-end sync key on this device before the session starts.
+      await unlockSync(String(data.user.id), password, data.user.email);
+      if (!mounted.current || activeRequest.current !== controller) return;
       setSession(data.token, { id: String(data.user.id), email: data.user.email });
       hapticTick();
     } catch (caught) {
